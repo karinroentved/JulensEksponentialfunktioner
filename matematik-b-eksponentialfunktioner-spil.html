@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repetitionsspil</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<!--
+  ============================================================
+  SÅDAN LAVER DU ET NYT SPIL
+  1. Gem en kopi af filen med et nyt navn.
+  2. Ret DEL 1 (SPIL): titel, emne, intro, tema og levels.
+     - tema: "rum", "jungle", "hav", "pirat", "vinter" eller "jul"
+     - antal: 3 eller 5 opgaver. Krav: mindst halvdelen rigtige (rundet op).
+     - Finalen laves automatisk med mindst én opgave af hver type.
+  3. Lav/ret opgavetyperne i DEL 2. Hver type har en funktion lav(),
+     der returnerer én ny, tilfældig opgave (format beskrevet i DEL 2).
+  4. DEL 3 (temaer) og DEL 4 (motor) skal normalt ikke røres.
+  Prøv et andet tema uden at rette i filen: tilføj ?tema=jul til adressen.
+  Formler skrives i LaTeX: \( ... \) i teksten og \[ ... \] på egen linje.
+  I JavaScript-tekst skal hver \ skrives dobbelt:  "\\(x^2\\)"
+
+  NYT I DENNE VERSION (kan genbruges i andre spil):
+  - Svartypen "knapper": rækker med knapper, fx match A/B/C eller Sand/Falsk.
+  - Funktionen koordinatsystem(...) tegner grafer som SVG (se DEL 2).
+  ============================================================
+-->
+<style>
+  :root{--bg:#0a0e27;--panel:rgba(16,22,52,.9);--tekst:#e8ecff;--daempet:#aab3d9;--accent:#7c5cff;--accent2:#29d3ff;--rigtig:#2ecc71;--forkert:#ff5c6c;--font:"Trebuchet MS",system-ui,sans-serif}
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{background:var(--bg);background-attachment:fixed;color:var(--tekst);font-family:var(--font);min-height:100vh;overflow-x:hidden;font-size:17px;line-height:1.5}
+  #pynt{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+  #pynt .figur{position:absolute;opacity:.32;animation:svaev 9s ease-in-out infinite alternate}
+  #pynt .prik{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;animation:blink 3s ease-in-out infinite alternate}
+  @keyframes svaev{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(-30px) rotate(8deg)}}
+  @keyframes blink{from{opacity:.15}to{opacity:.8}}
+  main{position:relative;z-index:1;max-width:1040px;margin:0 auto;padding:26px 18px 60px}
+  .kort{background:var(--panel);border-radius:22px;padding:28px 30px;box-shadow:0 18px 50px rgba(0,0,0,.35);border:2px solid color-mix(in srgb,var(--accent) 50%,transparent);backdrop-filter:blur(3px)}
+  h1{font-size:2.3rem;margin:.2em 0 .1em}
+  h2{font-size:1.6rem;margin:.2em 0 .5em}
+  h3{margin:0 0 .4em;font-size:1.1rem}
+  .center{text-align:center}
+  .stort-ikon{font-size:4.5rem;line-height:1.1}
+  .emne{color:var(--accent2);font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin:0 0 1em}
+  .daempet{color:var(--daempet)}
+  .knap{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:none;padding:12px 26px;border-radius:999px;font:inherit;font-weight:700;font-size:1.05rem;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.25);transition:transform .12s,filter .12s}
+  .knap:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.08)}
+  .knap:disabled{opacity:.45;cursor:not-allowed}
+  .knap.sekundaer{background:transparent;color:var(--tekst);border:2px solid var(--accent2);box-shadow:none}
+  .navn-felt{display:flex;flex-direction:column;align-items:center;gap:8px;margin:22px 0 18px;font-weight:700}
+  input[type=text]{font:inherit;font-size:1.1rem;padding:10px 12px;border-radius:12px;border:2px solid color-mix(in srgb,var(--accent) 60%,#fff);background:#fff;color:#14172b;width:10em}
+  .navn-felt input{width:16em;text-align:center}
+  input.rigtig{border-color:var(--rigtig);box-shadow:0 0 0 3px color-mix(in srgb,var(--rigtig) 40%,transparent)}
+  input.forkert{border-color:var(--forkert);box-shadow:0 0 0 3px color-mix(in srgb,var(--forkert) 40%,transparent)}
+  .levelliste{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+  .levelliste li{background:color-mix(in srgb,var(--accent) 18%,transparent);border-radius:999px;padding:4px 12px;font-size:.92rem}
+  /* kort over levels */
+  .kortmap{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 18px}
+  .stop{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:1.5rem;background:var(--panel);border:2px solid color-mix(in srgb,var(--tekst) 25%,transparent);position:relative;opacity:.55}
+  .stop.klaret{opacity:1;border-color:var(--rigtig)}
+  .stop.klaret::after{content:"✓";position:absolute;right:-4px;bottom:-4px;background:var(--rigtig);color:#fff;font-size:.7rem;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-weight:700}
+  .stop.aktiv{opacity:1;border-color:var(--accent2);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent2) 35%,transparent);transform:scale(1.12)}
+  .sti{width:18px;height:3px;background:color-mix(in srgb,var(--tekst) 25%,transparent);border-radius:2px}
+  /* opgaveskærm */
+  .opg-top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-weight:700;color:var(--daempet);margin-bottom:6px}
+  .prikker{display:flex;gap:7px;margin:4px 0 20px}
+  .prikker span{width:15px;height:15px;border-radius:50%;background:color-mix(in srgb,var(--tekst) 22%,transparent)}
+  .prikker span.nu{outline:2px solid var(--accent2);outline-offset:2px}
+  .prikker span.r{background:var(--rigtig)}
+  .prikker span.f{background:var(--forkert)}
+  .opg-grid{display:grid;grid-template-columns:auto 1fr;gap:26px;align-items:start}
+  .hint-knap{padding:10px 18px;font-size:1rem;white-space:nowrap}
+  .hint-boks{margin-top:12px;width:310px;padding:14px 16px;border-radius:14px;background:color-mix(in srgb,var(--accent2) 13%,var(--panel));border-left:5px solid var(--accent2);font-size:.96rem}
+  .hint-boks p{margin:.4em 0}
+  .opg-tekst{font-size:1.15rem;margin-bottom:16px}
+  .opg-tekst p{margin:.3em 0 .6em}
+  .felter{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;margin-bottom:16px}
+  .felt{display:flex;align-items:center;gap:8px;font-weight:700}
+  .alt-knap{font:inherit;padding:9px 16px;border-radius:12px;border:2px dashed var(--accent2);background:transparent;color:var(--tekst);cursor:pointer}
+  .alt-knap[aria-pressed=true]{background:var(--accent2);color:#10142b;border-style:solid;font-weight:700}
+  .valg{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+  .valg button{font:inherit;font-size:1.05rem;padding:12px;border-radius:12px;border:2px solid color-mix(in srgb,var(--tekst) 30%,transparent);background:color-mix(in srgb,var(--panel) 70%,#fff 6%);color:var(--tekst);cursor:pointer}
+  .valg button.valgt{border-color:var(--accent2);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent2) 40%,transparent)}
+  .valg button.rigtig{border-color:var(--rigtig);background:color-mix(in srgb,var(--rigtig) 30%,transparent)}
+  .valg button.forkert{border-color:var(--forkert);background:color-mix(in srgb,var(--forkert) 25%,transparent)}
+  /* knaprækker (match / sand-falsk) */
+  .knaprk{display:flex;align-items:center;justify-content:space-between;gap:10px 18px;flex-wrap:wrap;padding:9px 12px;margin-bottom:8px;border-radius:12px;background:color-mix(in srgb,var(--tekst) 6%,transparent);border:2px solid transparent}
+  .knaprk .lbl{flex:1 1 260px;font-size:1.08rem}
+  .knaprk .seg{display:flex;gap:6px}
+  .knaprk .seg button{font:inherit;font-weight:700;min-width:52px;padding:7px 14px;border-radius:10px;border:2px solid color-mix(in srgb,var(--tekst) 35%,transparent);background:transparent;color:var(--tekst);cursor:pointer}
+  .knaprk .seg button.valgt{background:var(--accent2);border-color:var(--accent2);color:#10142b}
+  .knaprk .seg button.facit{outline:3px solid var(--rigtig);outline-offset:2px}
+  .knaprk.rigtig{border-color:var(--rigtig);background:color-mix(in srgb,var(--rigtig) 14%,transparent)}
+  .knaprk.forkert{border-color:var(--forkert);background:color-mix(in srgb,var(--forkert) 14%,transparent)}
+  .knapper{margin-bottom:16px}
+  /* grafer */
+  .graf{background:#fff;border-radius:14px;padding:6px;margin:6px 0 14px;max-width:600px}
+  .graf svg{display:block;width:100%;height:auto}
+  .handling{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .besked{color:var(--accent2);font-weight:700}
+  .fb{margin-top:18px;padding:14px 18px;border-radius:14px}
+  .fb.rigtig{background:color-mix(in srgb,var(--rigtig) 20%,transparent);border-left:5px solid var(--rigtig)}
+  .fb.forkert{background:color-mix(in srgb,var(--forkert) 18%,transparent);border-left:5px solid var(--forkert)}
+  .losning{margin-top:6px}
+  .losning p{margin:.3em 0}
+  .krav{font-weight:700}
+  table.res{margin:18px auto;border-collapse:collapse;min-width:min(100%,460px)}
+  table.res td,table.res th{padding:6px 12px;border-bottom:1px solid color-mix(in srgb,var(--tekst) 20%,transparent);text-align:left}
+  table.res td.tal,table.res th.tal{text-align:right}
+  .konfetti{position:fixed;top:-60px;font-size:2rem;z-index:5;pointer-events:none;animation:fald linear forwards}
+  @keyframes fald{to{transform:translateY(115vh) rotate(540deg)}}
+  .fejl{background:#ffe2e2;color:#600;padding:16px;border-radius:12px;font-family:monospace}
+  @media (max-width:720px){.opg-grid{grid-template-columns:1fr}.hint-boks{width:auto}.kort{padding:22px 18px}h1{font-size:1.8rem}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="pynt"></div>
+<main id="app"><div class="kort center">Indlæser spillet …</div></main>
+
+<script>
+/* ============================================================
+   DEL 1: SPILLETS INDSTILLINGER  (ret her)
+   ============================================================ */
+const SPIL = {
+  titel: "Julens eksponentialfunktioner",
+  emne:  "Matematik B · Eksponentielle funktioner",
+  intro: "<p>Åbn julekalenderens låger én for én. Bag hver låge venter tre opgaver om eksponentielle funktioner \\(f(x)=b\\cdot a^x\\). Du skal have mindst to rigtige for at åbne næste låge. Hvis det ikke lykkes, får du nye opgaver og prøver igen.</p><p>Brug <b>💡 Hint</b>-knappen, hvis du går i stå.</p>",
+  tema:  "jul",                          // rum, jungle, hav, pirat, vinter, jul
+
+  levels: [
+    { navn: "Genkend graferne",        opgavetype: "genkend",    antal: 3,
+      beskrivelse: "<p>Du får tre grafer A, B og C og tre forskrifter \\(f\\), \\(g\\) og \\(h\\). Du skal finde ud af, hvilken graf der hører til hvilken forskrift.</p>" },
+    { navn: "Sand eller falsk",        opgavetype: "sandfalsk",  antal: 3,
+      beskrivelse: "<p>Du får en forskrift og fire påstande om, hvordan funktionen vokser eller aftager, og hvor den starter. Du skal afgøre, om hver påstand er sand eller falsk. Alle fire skal være rigtige.</p>" },
+    { navn: "Opstil en forskrift",     opgavetype: "opstil",     antal: 3,
+      beskrivelse: "<p>Du får en lille historie fra juletiden. Du skal opstille en forskrift \\(f(x)=b\\cdot a^x\\) ved at finde \\(b\\) og \\(a\\).</p>" },
+    { navn: "To punkter på grafen",    opgavetype: "topunkt",    antal: 3,
+      beskrivelse: "<p>Du kender to punkter på grafen. Du skal beregne \\(a\\) og \\(b\\) med topunktsformlerne. Tallene er valgt, så det kan regnes i hånden.</p>" },
+    { navn: "Fordobling og halvering", opgavetype: "fordobling", antal: 3,
+      beskrivelse: "<p>Du får en graf. Du skal aflæse fordoblingskonstanten \\(T_2\\) eller halveringskonstanten \\(T_{½}\\). Svaret er et helt eller et halvt tal.</p>" },
+  ],
+
+  finale: { navn: "Blandede opgaver", antal: 5,
+    beskrivelse: "<p>Alle opgavetyperne blandet i tilfældig rækkefølge – én af hver.</p>" }
+};
+
+/* ============================================================
+   DEL 2: OPGAVETYPER
+   Hver type: { navn: "...", lav() { return opgave; } }
+   En opgave er et objekt med:
+     tekst:   opgaveteksten (HTML + LaTeX, gerne med en graf fra koordinatsystem())
+     hint:    teori/formler, der vises i hint-boksen (HTML + LaTeX)
+     losning: (valgfri) udregning, der vises efter svaret
+   … og ENTEN talfelter:
+     felter:  [{ label, svar, tol, enhed, visSvar }]
+              svar: det rigtige tal (null = feltet skal stå tomt)
+              tol:  tilladt afvigelse (standard 0.01)
+              visSvar: (valgfri) hvordan svaret vises i facit
+     uordnet: true  → felterne må udfyldes i vilkårlig rækkefølge (fx x1, x2)
+     alternativ: { tekst: "Ingen løsninger", rigtig: true/false }  → ekstra knap
+   … ELLER multiple choice:
+     valg: ["svar A", "svar B", …],  rigtigtValg: indeks for det rigtige
+   … ELLER knaprækker (alle rækker skal være rigtige):
+     knapper: [{ label: "tekst", muligheder: ["A","B","C"], svar: indeks }]
+   Eleven må skrive komma eller punktum som decimaltegn.
+   ============================================================ */
+const FARVER = { A: "#1f5fbf", B: "#c62828", C: "#2e8b3d" };   // kompendiets blå, rød og grøn
+
+const OPGAVETYPER = {
+
+  /* ---------- Level 1: match forskrift med graf ---------- */
+  genkend: {
+    navn: "Genkend graferne",
+    lav() {
+      const fs = treFunktioner();
+      const navne = ["f", "g", "h"];
+      const bogst = bland(["A", "B", "C"]);           // bogst[i] = grafen for funktion i
+      const graf = koordinatsystem({
+        xmin: -2, xmax: 8, ymin: 0, ymax: 15, b: 560, h: 470,
+        kurver: fs.map((F, i) => ({ f: x => F.b * Math.pow(F.a, x), farve: FARVER[bogst[i]], maerke: bogst[i] }))
+      });
+      return {
+        tekst: `<p>Hvilken graf hører til hvilken forskrift? Vælg A, B eller C ud for hver forskrift.</p>${graf}`,
+        knapper: fs.map((F, i) => ({ label: `\\(${navne[i]}(x)=${fxTex(F.b, F.a)}\\)`, muligheder: ["A", "B", "C"], svar: ["A", "B", "C"].indexOf(bogst[i]) })),
+        hint: `<p>I \\(f(x)=b\\cdot a^x\\) fortæller tallene dig to ting:</p>
+               <p><b>\\(b\\)</b> er begyndelsesværdien. Grafen skærer \\(y\\)-aksen i punktet \\((0;\\,b)\\).</p>
+               <p><b>\\(a\\)</b> er fremskrivningsfaktoren.<br>\\(a>1\\): grafen er voksende.<br>\\(0&lt;a&lt;1\\): grafen er aftagende.</p>
+               <p>Pas på: to grafer kan starte samme sted. Så må du se på \\(a\\) for at skelne dem.</p>`,
+        losning: fs.map((F, i) => `<p>\\(${navne[i]}\\): \\(b=${tex(F.b)}\\), så grafen starter i \\(${tex(F.b)}\\). \\(a=${tex(F.a)}\\) ${F.a > 1 ? "\\(>1\\), så den er voksende" : "\\(<1\\), så den er aftagende"}. Det er graf <b>${bogst[i]}</b>.</p>`).join("")
+      };
+    }
+  },
+
+  /* ---------- Level 2: sand/falsk ---------- */
+  sandfalsk: {
+    navn: "Sand eller falsk",
+    lav() {
+      const voks = Math.random() < 0.5;
+      const a = voks ? vaelg([1.02, 1.03, 1.04, 1.05, 1.06, 1.08, 1.1, 1.12, 1.15, 1.2, 1.25, 1.5])
+                     : vaelg([0.98, 0.97, 0.95, 0.92, 0.9, 0.85, 0.8, 0.75, 0.6, 0.5]);
+      const b = vaelg([2, 3.5, 5, 8, 12, 25, 40, 150, 300, 1200]);
+      const r = afrund(a - 1, 4), p = afrund(Math.abs(r) * 100, 2);
+      const ord = voks ? "vokser" : "aftager", mod = voks ? "aftager" : "vokser";
+      const pkt = (x, y) => `\\((${tex(x, 4)};\\,${tex(y, 4)})\\)`;
+
+      const kategorier = {
+        retning: { sand: `\\(f\\) er ${voks ? "voksende" : "aftagende"}.`,
+                   falsk: [`\\(f\\) er ${voks ? "aftagende" : "voksende"}.`] },
+        procent: { sand: `\\(f(x)\\) ${ord} med ${tal(p)} %, hver gang \\(x\\) øges med 1.`,
+                   falsk: [...new Set([p / 10, p * 10, afrund(a * 100, 2)])].filter(q => q !== p)
+                            .map(q => `\\(f(x)\\) ${ord} med ${tal(q, 3)} %, hver gang \\(x\\) øges med 1.`)
+                            .concat([`\\(f(x)\\) ${mod} med ${tal(p)} %, hver gang \\(x\\) øges med 1.`]) },
+        start:   { sand: `Grafen skærer \\(y\\)-aksen i punktet ${pkt(0, b)}.`,
+                   falsk: [`Grafen skærer \\(y\\)-aksen i punktet ${pkt(0, a)}.`, `Grafen skærer \\(y\\)-aksen i punktet ${pkt(0, afrund(a * b, 4))}.`] },
+        rate:    { sand: `Vækstraten er \\(r=${tex(r, 4)}\\).`,
+                   falsk: [`Vækstraten er \\(r=${tex(a, 4)}\\).`, `Vækstraten er \\(r=${tex(-r, 4)}\\).`] },
+        faktor:  { sand: `Fremskrivningsfaktoren er \\(${tex(a, 4)}\\).`,
+                   falsk: [`Fremskrivningsfaktoren er \\(${tex(b, 4)}\\).`, `Fremskrivningsfaktoren er \\(${tex(r, 4)}\\).`] },
+      };
+      const valgte = bland(Object.keys(kategorier)).slice(0, 4);
+      const antalSande = vaelg([1, 2]);
+      const sandeIdx = new Set(bland([0, 1, 2, 3]).slice(0, antalSande));
+      const paastande = valgte.map((k, i) => sandeIdx.has(i)
+        ? { t: kategorier[k].sand, s: true } : { t: vaelg(kategorier[k].falsk), s: false });
+
+      return {
+        tekst: `<p>Funktionen \\(f\\) er givet ved</p>\\[ f(x)=${fxTex(b, a)} \\]<p>Er påstandene sande eller falske?</p>`,
+        knapper: paastande.map(P => ({ label: P.t, muligheder: ["Sand", "Falsk"], svar: P.s ? 0 : 1 })),
+        hint: `<p>I \\(f(x)=b\\cdot a^x\\) er</p>
+               <p><b>\\(b\\)</b> begyndelsesværdien. Grafen skærer \\(y\\)-aksen i \\((0;\\,b)\\).</p>
+               <p><b>\\(a\\)</b> fremskrivningsfaktoren, og \\(a=1+r\\).</p>
+               <p><b>\\(r\\)</b> vækstraten. Gang med 100 for at få procent.</p>
+               <p>Eksempel: \\(a=1{,}05\\) giver \\(r=0{,}05\\), altså vækst på 5 %.<br>\\(a=0{,}85\\) giver \\(r=-0{,}15\\), altså et fald på 15 %.</p>`,
+        losning: `<p>\\(b=${tex(b)}\\), så grafen skærer \\(y\\)-aksen i ${pkt(0, b)}.</p>
+                  <p>\\(a=${tex(a)}\\), så \\(r=${tex(a)}-1=${tex(r, 4)}\\). Funktionen ${ord} med ${tal(p)} %, hver gang \\(x\\) øges med 1.</p>`
+      };
+    }
+  },
+
+  /* ---------- Level 3: opstil forskrift ud fra kontekst ---------- */
+  opstil: {
+    navn: "Opstil en forskrift",
+    lav() {
+      const k = vaelg(KONTEKSTER);
+      const b = vaelg(k.b), p = vaelg(k.p);
+      const a = afrund(k.voks ? 1 + p / 100 : 1 - p / 100, 4);
+      return {
+        tekst: `<p>${k.tekst(b, p)}</p><p>Opstil en forskrift på formen \\(f(x)=b\\cdot a^x\\), hvor \\(x\\) er ${k.x}, og \\(f(x)\\) er ${k.f}.</p>`,
+        felter: [{ label: "\\(f(x)=\\)", bred: true, svar: { b, a }, visSvar: `\\(${fxTex(b, a)}\\)`,
+                   kontrol: str => tjekForskrift(str, b, a) }],
+        under: "Skriv fx <b>120*1,2^x</b>. Brug <b>*</b> for gange og <b>^</b> for potens.",
+        hint: `<p><b>\\(b\\)</b> er værdien til at begynde med, altså når \\(x=0\\).</p>
+               <p><b>\\(a\\)</b> er fremskrivningsfaktoren: \\(a=1+r\\), hvor \\(r\\) er procenten som decimaltal.</p>
+               <p>Stigning på 6 %: \\(a=1+0{,}06=1{,}06\\)<br>Fald på 6 %: \\(a=1-0{,}06=0{,}94\\)</p>`,
+        losning: `<p>Startværdien er \\(b=${tex(b)}\\). ${k.voks ? "Stigning" : "Fald"} på ${tal(p)} % giver \\(a=1${k.voks ? "+" : "-"}${tex(p / 100, 4)}=${tex(a, 4)}\\).</p>
+                  \\[ f(x)=${fxTex(b, a)} \\]`
+      };
+    }
+  },
+
+  /* ---------- Level 4: topunktsformler ---------- */
+  topunkt: {
+    navn: "To punkter på grafen",
+    lav() {
+      const T = topunktTal();
+      const dx = T.x2 - T.x1;
+      const P = (x, y) => `\\((${x};\\,${tex(y)})\\)`;
+      const indled = vaelg([
+        "Grafen for en eksponentiel funktion \\(f(x)=b\\cdot a^x\\) går gennem punkterne",
+        "Nissen har tegnet grafen for \\(f(x)=b\\cdot a^x\\). Den går gennem punkterne",
+        "På julemandens kurve for \\(f(x)=b\\cdot a^x\\) ligger punkterne",
+      ]);
+      const r = Math.round(Math.pow(T.k, dx));                         // y2/y1 = r eller 1/r
+      const forhold = `\\frac{${tex(T.y2)}}{${tex(T.y1)}}`;
+      const forholdKort = T.voks ? `${r}` : `\\frac{1}{${r}}`;
+      const aTex = T.voks ? `${T.k}` : `\\frac{1}{${T.k}}=${tex(T.a)}`;
+      const rod = x => dx === 1 ? x : dx === 2 ? `\\sqrt{${x}}` : `\\sqrt[${dx}]{${x}}`;
+      const aUdregn = dx === 1 ? `a=${forhold}=${aTex}` : `a=${rod(forhold)}=${rod(forholdKort)}=${aTex}`;
+      let bUdregn;
+      if (T.x1 === 0) bUdregn = `b=${tex(T.y1)}`;
+      else if (T.voks) bUdregn = `b=\\frac{${tex(T.y1)}}{${T.k}^{${T.x1}}}=\\frac{${tex(T.y1)}}{${Math.pow(T.k, T.x1)}}=${tex(T.b)}`;
+      else bUdregn = `b=\\frac{${tex(T.y1)}}{\\left(\\frac{1}{${T.k}}\\right)^{${T.x1}}}=${tex(T.y1)}\\cdot ${T.k}^{${T.x1}}=${tex(T.y1)}\\cdot ${Math.pow(T.k, T.x1)}=${tex(T.b)}`;
+      return {
+        tekst: `<p>${indled} ${P(T.x1, T.y1)} og ${P(T.x2, T.y2)}.</p><p>Beregn \\(a\\) og \\(b\\).</p>`,
+        felter: [{ label: "\\(a\\) =", svar: T.a, tol: 0.001, visSvar: T.voks ? tal(T.a) : `1/${T.k} = ${tal(T.a)}` },
+                 { label: "\\(b\\) =", svar: T.b, tol: 0.01, visSvar: tal(T.b) }],
+        hint: `<p>Når grafen går gennem \\((x_1;\\,y_1)\\) og \\((x_2;\\,y_2)\\), er</p>
+               \\[ a=\\sqrt[x_2-x_1]{\\frac{y_2}{y_1}} \\]
+               \\[ b=\\frac{y_1}{a^{x_1}} \\]
+               <p>Beregn \\(a\\) først. Brug derefter \\(a\\) til at beregne \\(b\\).</p>
+               <p>Er \\(x_2-x_1=1\\), er \\(a\\) bare brøken. Er \\(x_2-x_1=2\\), tager du kvadratroden.</p>
+               <p>Er funktionen aftagende, er \\(a\\) en brøk, fx \\(\\frac{1}{2}\\). Du må gerne skrive svaret som brøk, fx 1/2.</p>`,
+        losning: `\\[ ${aUdregn} \\] \\[ ${bUdregn} \\] <p>Altså \\(f(x)=${fxTex(T.b, T.a)}\\).</p>`
+      };
+    }
+  },
+
+  /* ---------- Level 5: fordobling/halvering grafisk ---------- */
+  fordobling: {
+    navn: "Fordobling og halvering",
+    lav() {
+      const voks = Math.random() < 0.5;
+      const T = vaelg([1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
+      let b, a, xmax;
+      if (voks) {
+        b = vaelg([1, 2, 3, 4, 5, 6, 8, 10]);
+        a = Math.pow(2, 1 / T);
+        xmax = Math.min(14, Math.max(Math.ceil(T * Math.log2(20 / b)) + 1, Math.ceil(T) + 2, 6));
+      } else {
+        b = vaelg([6, 8, 10, 12, 14, 16, 18, 20]);
+        a = Math.pow(0.5, 1 / T);
+        xmax = Math.min(14, Math.max(Math.ceil(3 * T), Math.ceil(T) + 3, 6));
+      }
+      const xmin = -Math.min(4, Math.max(2, Math.ceil(T)));
+      xmax = Math.min(xmax, 16 + xmin);
+      const graf = koordinatsystem({
+        xmin, xmax, ymin: 0, ymax: 20, b: 580, h: 520, halve: true,
+        kurver: [{ f: x => b * Math.pow(a, x), farve: FARVER.A }]
+      });
+      const navn = voks ? "fordoblingskonstanten \\(T_2\\)" : "halveringskonstanten \\(T_{½}\\)";
+      const indled = vaelg(voks
+        ? ["Grafen viser en eksponentielt voksende funktion \\(f\\).", "Julemandens regnskabsnisse har tegnet grafen for en voksende eksponentiel funktion \\(f\\)."]
+        : ["Grafen viser en eksponentielt aftagende funktion \\(f\\).", "Rudolf har tegnet grafen for en aftagende eksponentiel funktion \\(f\\)."]);
+      const ny = voks ? 2 * b : b / 2;
+      return {
+        tekst: `<p>${indled} Aflæs ${navn}.</p>${graf}`,
+        felter: [{ label: voks ? "\\(T_2\\) =" : "\\(T_{½}\\) =", svar: T, tol: 0.05, visSvar: tal(T) }],
+        hint: voks
+          ? `<p><b>Fordoblingskonstanten</b> \\(T_2\\) er det stykke, \\(x\\) skal vokse, før \\(f(x)\\) er blevet dobbelt så stor.</p>
+             <p>1. Aflæs startværdien, hvor grafen skærer \\(y\\)-aksen.<br>2. Find det dobbelte på \\(y\\)-aksen.<br>3. Gå vandret ud til grafen og lodret ned på \\(x\\)-aksen.</p>
+             <p>De tynde lodrette linjer står ved halve tal.</p>`
+          : `<p><b>Halveringskonstanten</b> \\(T_{½}\\) er det stykke, \\(x\\) skal vokse, før \\(f(x)\\) er blevet halvt så stor.</p>
+             <p>1. Aflæs startværdien, hvor grafen skærer \\(y\\)-aksen.<br>2. Find det halve på \\(y\\)-aksen.<br>3. Gå vandret ud til grafen og lodret ned på \\(x\\)-aksen.</p>
+             <p>De tynde lodrette linjer står ved halve tal.</p>`,
+        losning: `<p>Startværdien er \\(f(0)=${tex(b)}\\). ${voks ? "Det dobbelte" : "Det halve"} er \\(${tex(ny)}\\). Grafen når \\(y=${tex(ny)}\\) ved \\(x=${tex(T)}\\).</p>
+                  <p>Altså er \\(${voks ? "T_2" : "T_{½}"}=${tex(T)}\\).</p>`
+      };
+    }
+  },
+};
+
+/* Kontekster til level 3. b og p er lister, som der trækkes tilfældigt fra. */
+const KONTEKSTER = [
+  { voks: true, b: [800, 1200, 1500, 2500], p: [20, 25, 30, 40, 50],
+    tekst: (b, p) => `Den 1. december lægger Nissebanden en julevideo på nettet. Den første dag har den ${kr(b)} visninger. Derefter stiger antallet af visninger med ${tal(p)} % om dagen.`,
+    x: "antal dage efter 1. december", f: "antal visninger" },
+  { voks: true, b: [150, 200, 240, 300], p: [4, 5, 6, 8],
+    tekst: (b, p) => `Den 1. december pakker nisserne i julemandens værksted ${kr(b)} gaver. Hver dag pakker de ${tal(p)} % flere gaver end dagen før.`,
+    x: "antal dage efter 1. december", f: "antal pakkede gaver den dag" },
+  { voks: true, b: [60, 80, 120], p: [10, 15, 20],
+    tekst: (b, p) => `En webshop sælger ${kr(b)} julekalendere i uge 40. Frem mod december stiger salget med ${tal(p)} % om ugen.`,
+    x: "antal uger efter uge 40", f: "antal solgte julekalendere den uge" },
+  { voks: true, b: [2000, 5000, 8000], p: [1.5, 2, 2.5, 3],
+    tekst: (b, p) => `Mormor sætter ${kr(b)} kr. ind på en julekonto til sit barnebarn. Kontoen giver ${tal(p)} % i rente om året.`,
+    x: "antal år", f: "beløbet på kontoen i kr." },
+  { voks: true, b: [4000, 5000, 6000], p: [8, 10, 12],
+    tekst: (b, p) => `Byens juleudsmykning havde ${kr(b)} lys det første år. Hvert år øges antallet af lys med ${tal(p)} %.`,
+    x: "antal år efter det første år", f: "antal lys" },
+  { voks: false, b: [40000, 50000, 60000], p: [1, 2, 3],
+    tekst: (b, p) => `Et juletræ har ${kr(b)} nåle, da det bliver sat op. Hver dag taber træet ${tal(p)} % af sine nåle.`,
+    x: "antal dage efter, at træet blev sat op", f: "antal nåle på træet" },
+  { voks: false, b: [120, 150, 180], p: [5, 6, 8, 10],
+    tekst: (b, p) => `En snemand har et rumfang på ${kr(b)} liter. Når solen skinner, aftager rumfanget med ${tal(p)} % i timen.`,
+    x: "antal timer", f: "snemandens rumfang i liter" },
+  { voks: false, b: [300, 400, 500], p: [10, 15, 20, 25],
+    tekst: (b, p) => `Der er ${kr(b)} pebernødder i en skål. Hver time bliver ${tal(p)} % af de pebernødder, der er tilbage, spist.`,
+    x: "antal timer", f: "antal pebernødder i skålen" },
+  { voks: false, b: [300, 400, 600], p: [10, 20, 25],
+    tekst: (b, p) => `Efter jul koster et nissekostume ${kr(b)} kr. Prisen sættes ned med ${tal(p)} % hver uge.`,
+    x: "antal uger efter jul", f: "prisen i kr." },
+  { voks: false, b: [60000, 80000, 120000], p: [8, 10, 12, 15],
+    tekst: (b, p) => `Julemanden køber en ny kane til ${kr(b)} kr. Kanens værdi falder med ${tal(p)} % om året.`,
+    x: "antal år efter købet", f: "kanens værdi i kr." },
+];
+
+/* Tre funktioner til level 1: to af dem har SAMME b (én voksende, én aftagende),
+   så eleven ikke kan nøjes med at se på b. Den tredje har et b, der ligger mindst 2 fra. */
+function treFunktioner() {
+  const VA = [1.2, 1.3, 1.4, 1.5, 1.6, 1.8, 2, 2.5, 3], AA = [0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9];
+  const faelles = vaelg([2, 3, 4, 5, 6]);
+  const par = [{ b: faelles, a: vaelg(VA) }, { b: faelles, a: vaelg(AA) }];
+  const voks = Math.random() < 0.5;
+  const muligeB = (voks ? [0.5, 1, 2, 3, 4, 5, 6] : [3, 4, 5, 6, 8, 10, 12, 14]).filter(x => Math.abs(x - faelles) >= 2);
+  const tredje = { b: vaelg(muligeB), a: vaelg(voks ? VA : AA) };
+  return bland([...par, tredje]);
+}
+
+/* Tjekker en forskrift skrevet som tekst, fx "120*1,2^x", "120·1.2^x", "1,2^x*120", "120(1,2)^x" */
+function tjekForskrift(str, b, a) {
+  let t = String(str).toLowerCase().replace(/\s/g, "").replace(/^f\(x\)=/, "").replace(/[·×⋅]/g, "*");
+  const N = "([0-9][0-9.,/]*)";
+  let m, B, A;
+  if ((m = t.match(new RegExp(`^${N}\\*?\\(${N}\\)\\^\\(?x\\)?$`))) || (m = t.match(new RegExp(`^${N}\\*${N}\\^\\(?x\\)?$`)))) { B = m[1]; A = m[2]; }
+  else if ((m = t.match(new RegExp(`^\\(?${N}\\)?\\^\\(?x\\)?\\*${N}$`)))) { A = m[1]; B = m[2]; }
+  else return false;
+  return passer(fortolk(B), { svar: b, tol: 0.01 }) && passer(fortolk(A), { svar: a, tol: 0.0001 });
+}
+
+/* Pæne tal til topunktsformlen, så det kan regnes i hånden:
+   - a er et helt tal (2, 3, 4, 5, 10) eller en stambrøk (1/2, 1/4, 1/5, 1/10)
+   - forholdet mellem y-værdierne er et helt tal: højst 25, og rødderne går op (kvadratrod af 4, 9, 16, 25; kubikrod af 8)
+   - b er et rundt tal, og alle y-værdier er hele tal fra 1 til 400 */
+function topunktTal() {
+  const hel = v => Math.abs(v - Math.round(v)) < 1e-9;
+  for (let i = 0; i < 5000; i++) {
+    const voks = Math.random() < 0.5;
+    const k = voks ? vaelg([2, 3, 4, 5, 10]) : vaelg([2, 4, 5, 10]);     // a = k eller a = 1/k
+    const dx = vaelg([1, 1, 2, 2, 3]);
+    if (dx === 2 && k === 10) continue;
+    if (dx === 3 && k !== 2) continue;
+    const x1 = vaelg([0, 1, 1, 2, 2]);
+    if (Math.pow(k, x1) > 25) continue;
+    const a = voks ? k : 1 / k, b = vaelg([1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200]);
+    const y1 = b * Math.pow(a, x1), y2 = b * Math.pow(a, x1 + dx);
+    if (!hel(y1) || !hel(y2) || Math.min(y1, y2) < 1 || Math.max(y1, y2) > 400) continue;
+    return { a, k, voks, b, x1, x2: x1 + dx, y1: Math.round(y1), y2: Math.round(y2) };
+  }
+  return { a: 2, k: 2, voks: true, b: 3, x1: 1, x2: 3, y1: 6, y2: 24 };
+}
+
+/* Hjælpefunktioner til opgaverne */
+function rnd(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }           // helt tal fra a til b
+function vaelg(liste) { return liste[Math.floor(Math.random() * liste.length)]; }    // tilfældigt element
+function bland(liste) { const a = liste.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function afrund(x, d = 2) { const f = Math.pow(10, d); return Math.round(x * f) / f; }
+function tal(x, d = 2) { return x.toLocaleString("da-DK", { minimumFractionDigits: 0, maximumFractionDigits: d }).replace("−", "-"); }      // 1.234,5
+function kr(x) { return Number.isInteger(x) ? tal(x, 0) : x.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); } // 1.234,50
+function tex(x, d = 2) { return tal(x, d).replace(/,/g, "{,}"); }   // tal til brug inde i \( \)
+function texKr(x) { return kr(x).replace(/,/g, "{,}"); }
+function fxTex(b, a) { return `${tex(b, 4)}\\cdot {${tex(a, 4)}}^{x}`; }   // b·a^x
+function polyTex(a, b, c) {
+  const led = (k, x, foerst) => { if (k === 0) return ""; const fortegn = k < 0 ? "-" : (foerst ? "" : "+"); const abs = Math.abs(k); return fortegn + ((abs === 1 && x) ? "" : abs) + x; };
+  let s = led(a, "x^2", true); s += led(b, "x", s === ""); s += led(c, "", s === ""); return s || "0";
+}
+
+/* Koordinatsystem som SVG.
+   o = { xmin, xmax, ymin, ymax, b (bredde), h (højde), halve: true → tynde gitterlinjer ved halve x,
+         kurver: [{ f: x => ..., farve: "#...", maerke: "A" (valgfri bogstav på grafen) }] } */
+let svgNr = 0;
+function koordinatsystem(o) {
+  const W = o.b || 560, H = o.h || 460, ml = 42, mr = 18, mt = 26, mb = 36;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const X = x => ml + (x - o.xmin) / (o.xmax - o.xmin) * pw;
+  const Y = y => mt + (o.ymax - y) / (o.ymax - o.ymin) * ph;
+  const id = "klip" + (++svgNr);
+  let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif" role="img" aria-label="Koordinatsystem">`;
+  s += `<defs><clipPath id="${id}"><rect x="${ml}" y="${mt}" width="${pw}" height="${ph}"/></clipPath></defs>`;
+  // gitter
+  if (o.halve) for (let x = Math.ceil(o.xmin * 2) / 2; x <= o.xmax + 1e-9; x += 0.5)
+    if (!Number.isInteger(x)) s += `<line x1="${X(x)}" y1="${mt}" x2="${X(x)}" y2="${mt + ph}" stroke="#e6e9f0" stroke-width="0.8"/>`;
+  for (let x = Math.ceil(o.xmin); x <= o.xmax; x++) s += `<line x1="${X(x)}" y1="${mt}" x2="${X(x)}" y2="${mt + ph}" stroke="#c4cbd8" stroke-width="1"/>`;
+  for (let y = Math.ceil(o.ymin); y <= o.ymax; y++) s += `<line x1="${ml}" y1="${Y(y)}" x2="${ml + pw}" y2="${Y(y)}" stroke="#c4cbd8" stroke-width="1"/>`;
+  // akser
+  const y0 = Y(Math.max(o.ymin, 0)), x0 = X(Math.max(o.xmin, 0));
+  s += `<line x1="${ml}" y1="${y0}" x2="${ml + pw + 8}" y2="${y0}" stroke="#222" stroke-width="1.6"/><path d="M${ml + pw + 10},${y0} l-9,-4 v8 z" fill="#222"/>`;
+  s += `<line x1="${x0}" y1="${mt + ph}" x2="${x0}" y2="${mt - 14}" stroke="#222" stroke-width="1.6"/><path d="M${x0},${mt - 18} l-4,9 h8 z" fill="#222"/>`;
+  s += `<text x="${ml + pw + 6}" y="${y0 + 18}" font-size="14" font-style="italic" fill="#222">x</text><text x="${x0 + 9}" y="${mt - 1}" font-size="14" font-style="italic" fill="#222">y</text>`;
+  // kurver
+  const N = 400, maerker = [];
+  for (const k of o.kurver) {
+    let d = "";
+    for (let i = 0; i <= N; i++) {
+      const x = o.xmin + (o.xmax - o.xmin) * i / N;
+      const y = Math.max(o.ymin - 5, Math.min(o.ymax + 5, k.f(x)));
+      d += (i ? "L" : "M") + X(x).toFixed(1) + "," + Y(y).toFixed(1);
+    }
+    s += `<path d="${d}" fill="none" stroke="${k.farve}" stroke-width="3" clip-path="url(#${id})"/>`;
+  }
+  // tal på akserne
+  for (let x = Math.ceil(o.xmin); x <= o.xmax; x++) if (x !== 0) s += `<text x="${X(x)}" y="${y0 + 16}" font-size="12" text-anchor="middle" fill="#333" stroke="#fff" stroke-width="3" paint-order="stroke">${x}</text>`;
+  for (let y = Math.ceil(o.ymin); y <= o.ymax; y++) if (y !== 0) s += `<text x="${x0 - 6}" y="${Y(y) + 4}" font-size="12" text-anchor="end" fill="#333" stroke="#fff" stroke-width="3" paint-order="stroke">${y}</text>`;
+  s += `<text x="${x0 - 6}" y="${y0 + 16}" font-size="12" text-anchor="end" fill="#333" stroke="#fff" stroke-width="3" paint-order="stroke">0</text>`;
+  // bogstaver på graferne: placeres hvor de er længst fra hinanden og fra de andre grafer
+  for (const k of o.kurver.filter(k => k.maerke)) {
+    let bedst = null;
+    for (let x = o.xmin + 0.5; x <= o.xmax - 0.5; x += 0.25) {
+      const y = k.f(x);
+      if (y < o.ymin + 1 || y > o.ymax - 1) continue;
+      const px = X(x), py = Y(y);
+      let dk = 1e9;
+      for (const a of o.kurver) if (a !== k) for (const dx of [-0.4, 0, 0.4]) {
+        const ya = a.f(x + dx); dk = Math.min(dk, Math.hypot(X(x + dx) - px, Y(Math.max(o.ymin - 5, Math.min(o.ymax + 5, ya))) - py));
+      }
+      let dm = 1e9; for (const m of maerker) dm = Math.min(dm, Math.hypot(m.px - px, m.py - py));
+      const kant = Math.min(px - ml, ml + pw - px, py - mt, mt + ph - py);
+      const score = Math.min(dk * 1.3, dm, kant * 2) + (px > x0 + 25 ? 10 : 0);
+      if (!bedst || score > bedst.score) bedst = { px, py, score };
+    }
+    if (bedst) { maerker.push(bedst);
+      s += `<circle cx="${bedst.px}" cy="${bedst.py}" r="13" fill="${k.farve}" stroke="#fff" stroke-width="2.5"/><text x="${bedst.px}" y="${bedst.py + 5}" font-size="15" font-weight="700" text-anchor="middle" fill="#fff">${k.maerke}</text>`; }
+  }
+  return `<div class="graf">${s}</svg></div>`;
+}
+
+/* ============================================================
+   DEL 3: TEMAER
+   Et nyt tema kan laves ved at kopiere et eksisterende og rette det.
+   I DEL 1 kan man også skrive fx  tema: { basis: "rum", levelOrd: "Galakse" }
+   ============================================================ */
+const TEMAER = {
+  rum: {
+    baggrund: "radial-gradient(ellipse at top, #1d2c66 0%, #0a0e27 55%, #04050d 100%)",
+    panel: "rgba(16,22,52,.9)", tekst: "#e8ecff", daempet: "#aab3d9", accent: "#7c5cff", accent2: "#29d3ff",
+    font: "'Trebuchet MS', system-ui, sans-serif", prikker: true,
+    pynt: ["🪐", "🚀", "👾", "⭐", "🌙", "☄️", "🛸", "✨"],
+    levelOrd: "Planet", levelIkoner: ["🌍", "🪐", "🌕", "🔴", "🌌", "☀️", "🌑"],
+    finaleOrd: "Moderskibet", finaleIkon: "🛸", startIkon: "🚀", slutIkon: "🏆", startKnap: "Start motorerne 🚀",
+    rigtig: ["Rigtigt! 🚀", "Perfekt landing! ⭐", "Korrekt – fuld fart frem!", "Ja! Aliens er imponerede 👾"],
+    bestaaet: ["Raketten er tanket op – videre til næste planet!", "Missionen lykkedes!"],
+    ikkeBestaaet: ["Motorstop! Du får nye opgaver og prøver igen.", "Tæt på! Nye opgaver venter på samme planet."]
+  },
+  jungle: {
+    baggrund: "linear-gradient(170deg, #0f3d1e 0%, #1d6b34 50%, #0b2a15 100%)",
+    panel: "rgba(14,44,22,.9)", tekst: "#f1ffe9", daempet: "#b9d9b0", accent: "#f2a516", accent2: "#7ddc4a",
+    font: "'Trebuchet MS', system-ui, sans-serif", prikker: false,
+    pynt: ["🌴", "🐒", "🦜", "🌿", "🐍", "🍌", "🦋", "🐸"],
+    levelOrd: "Lysning", levelIkoner: ["🌿", "🍃", "🌺", "🌳", "🦁", "🐘"],
+    finaleOrd: "Det gamle tempel", finaleIkon: "🛕", startIkon: "🧭", slutIkon: "🏆", startKnap: "Ind i junglen 🧭",
+    rigtig: ["Rigtigt! 🦜", "Flot – aben klapper! 🐒", "Korrekt!", "Ja! Du finder vej 🧭"],
+    bestaaet: ["Du har banet vejen til næste lysning!", "Junglen er besejret!"],
+    ikkeBestaaet: ["Du er faret vild – nye opgaver, ny chance!", "Tæt på! Prøv igen med nye opgaver."]
+  },
+  hav: {
+    baggrund: "linear-gradient(180deg, #0a6ea8 0%, #064a7a 45%, #021b33 100%)",
+    panel: "rgba(4,36,66,.9)", tekst: "#e6f7ff", daempet: "#a6cde3", accent: "#ff7a59", accent2: "#3fe0d0",
+    font: "'Trebuchet MS', system-ui, sans-serif", prikker: false,
+    pynt: ["🐠", "🐙", "🐢", "🫧", "🐬", "🦀", "🐳", "🪸"],
+    levelOrd: "Rev", levelIkoner: ["🐚", "🐠", "🐙", "🐢", "🐬", "🦈"],
+    finaleOrd: "Skattekisten", finaleIkon: "💎", startIkon: "🤿", slutIkon: "🏆", startKnap: "Dyk ned 🤿",
+    rigtig: ["Rigtigt! 🐬", "Korrekt – blub blub! 🫧", "Flot dykket!", "Ja! 🐠"],
+    bestaaet: ["Du dykker videre til næste rev!", "Havet er udforsket!"],
+    ikkeBestaaet: ["Luften slap op – nye opgaver, ny chance!", "Tæt på! Dyk igen med nye opgaver."]
+  },
+  pirat: {
+    baggrund: "linear-gradient(180deg, #0d2f4a 0%, #1e6f8f 55%, #c9a46a 100%)",
+    panel: "rgba(40,26,12,.9)", tekst: "#fff4dd", daempet: "#e2cc9f", accent: "#c0392b", accent2: "#f5c242",
+    font: "Georgia, 'Times New Roman', serif", prikker: false,
+    pynt: ["🏴‍☠️", "⚓", "🦜", "🗺️", "💰", "⛵", "🦈", "🏝️"],
+    levelOrd: "Ø", levelIkoner: ["🏝️", "⛵", "🗺️", "⚓", "🦜", "🧭"],
+    finaleOrd: "Skatteøen", finaleIkon: "💰", startIkon: "🏴‍☠️", slutIkon: "👑", startKnap: "Hejs sejlene ⛵",
+    rigtig: ["Rigtigt, matros! ⚓", "Arrr – korrekt! 🏴‍☠️", "Guld værd! 💰", "Ja! 🦜"],
+    bestaaet: ["Kurs mod næste ø!", "Skatten er din!"],
+    ikkeBestaaet: ["Skibet gik på grund – nye opgaver, ny chance!", "Tæt på! Prøv igen med nye opgaver."]
+  },
+  vinter: {
+    baggrund: "linear-gradient(180deg, #cfe9ff 0%, #eef7ff 55%, #ffffff 100%)",
+    panel: "rgba(255,255,255,.93)", tekst: "#12304a", daempet: "#4d6b85", accent: "#2f6fd6", accent2: "#18a3c9",
+    font: "'Trebuchet MS', system-ui, sans-serif", prikker: false,
+    pynt: ["❄️", "⛄", "🎿", "🧊", "🌨️", "🦌", "🌲", "⛸️"],
+    levelOrd: "Etape", levelIkoner: ["❄️", "⛄", "🎿", "🧊", "⛸️", "🌲"],
+    finaleOrd: "Bjergtoppen", finaleIkon: "🏔️", startIkon: "⛷️", slutIkon: "🏆", startKnap: "Spænd skiene ⛷️",
+    rigtig: ["Rigtigt! ⛄", "Iskoldt korrekt! 🧊", "Flot!", "Ja! ❄️"],
+    bestaaet: ["Videre op ad bjerget!", "Du står på toppen!"],
+    ikkeBestaaet: ["Du gled i sneen – nye opgaver, ny chance!", "Tæt på! Prøv igen med nye opgaver."]
+  },
+  jul: {
+    baggrund: "radial-gradient(ellipse at top, #8b1e2b 0%, #4a0d16 55%, #1d0508 100%)",
+    panel: "rgba(30,60,38,.92)", tekst: "#fff8ec", daempet: "#e0d2b6", accent: "#d62f3c", accent2: "#f2c14e",
+    font: "Georgia, 'Times New Roman', serif", prikker: true,
+    pynt: ["🎄", "🎅", "🎁", "⭐", "🦌", "❄️", "🍪", "🔔"],
+    levelOrd: "Låge", levelIkoner: ["🎁", "🍪", "🔔", "⭐", "🦌", "🧦"],
+    finaleOrd: "Juleaften", finaleIkon: "🎄", startIkon: "🎅", slutIkon: "🎁", startKnap: "Åbn første låge 🎁",
+    rigtig: ["Rigtigt! 🎄", "Hoho – korrekt! 🎅", "Flot! ⭐", "Ja! 🔔"],
+    bestaaet: ["Lågen er åbnet – videre til næste!", "Glædelig jul!"],
+    ikkeBestaaet: ["Nissen drillede – nye opgaver, ny chance!", "Tæt på! Prøv igen med nye opgaver."]
+  },
+};
+
+/* ============================================================
+   DEL 4: SPILMOTOR  (skal normalt ikke ændres)
+   ============================================================ */
+const TEMA = (() => {
+  const fraAdresse = new URLSearchParams(location.search).get("tema");
+  const t = fraAdresse || SPIL.tema;
+  if (typeof t === "string") return TEMAER[t] || TEMAER.rum;
+  return Object.assign({}, TEMAER[t.basis] || TEMAER.rum, t);
+})();
+
+const LEVELS = SPIL.levels.map(l => ({ ...l, typer: [].concat(l.opgavetype) }));
+const ALLE_TYPER = [...new Set(LEVELS.flatMap(l => l.typer))];
+LEVELS.push({ ...SPIL.finale, erFinale: true, typer: ALLE_TYPER,
+  antal: Math.max((SPIL.finale && SPIL.finale.antal) || 5, ALLE_TYPER.length) });
+
+const app = document.getElementById("app");
+const S = { navn: "", lvl: 0, forsoeg: 0, opgaver: [], idx: 0, rigtige: 0, svar: [], besvaret: false, valgt: null, alt: false, knapValg: [], resultater: [] };
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function krav(L) { return Math.ceil(L.antal / 2); }
+function renderMath(el) {
+  if (window.renderMathInElement) renderMathInElement(el, { delimiters: [{ left: "\\[", right: "\\]", display: true }, { left: "\\(", right: "\\)", display: false }], throwOnError: false });
+}
+function vis(html) { app.innerHTML = html; renderMath(app); window.scrollTo(0, 0); }
+function ikon(i) { const L = LEVELS[i]; return L.erFinale ? TEMA.finaleIkon : TEMA.levelIkoner[i % TEMA.levelIkoner.length]; }
+function levelTitel(i) { const L = LEVELS[i]; return L.erFinale ? `${TEMA.finaleOrd}: ${L.navn}` : `${TEMA.levelOrd} ${i + 1}: ${L.navn}`; }
+
+function anvendTema() {
+  const r = document.documentElement.style;
+  r.setProperty("--bg", TEMA.baggrund); r.setProperty("--panel", TEMA.panel); r.setProperty("--tekst", TEMA.tekst);
+  r.setProperty("--daempet", TEMA.daempet || TEMA.tekst); r.setProperty("--accent", TEMA.accent); r.setProperty("--accent2", TEMA.accent2);
+  r.setProperty("--font", TEMA.font);
+  document.title = SPIL.titel;
+  const p = document.getElementById("pynt"); p.innerHTML = "";
+  if (TEMA.prikker) for (let i = 0; i < 70; i++) {
+    const d = document.createElement("span"); d.className = "prik";
+    d.style.left = Math.random() * 100 + "%"; d.style.top = Math.random() * 100 + "%"; d.style.animationDelay = -Math.random() * 3 + "s";
+    p.appendChild(d);
+  }
+  for (let i = 0; i < 16; i++) {
+    const s = document.createElement("span"); s.className = "figur"; s.textContent = TEMA.pynt[i % TEMA.pynt.length];
+    s.style.left = (i * 6.2 + Math.random() * 4) + "%"; s.style.top = Math.random() * 92 + "%";
+    s.style.fontSize = rnd(26, 58) + "px"; s.style.animationDuration = rnd(7, 13) + "s"; s.style.animationDelay = -Math.random() * 10 + "s";
+    p.appendChild(s);
+  }
+}
+
+function kontroller() {
+  const mangler = ALLE_TYPER.filter(t => !OPGAVETYPER[t]);
+  if (mangler.length) { vis(`<div class="fejl">Opgavetypen "${mangler.join('", "')}" findes ikke i DEL 2. Tjek stavemåden under levels.</div>`); return false; }
+  return true;
+}
+
+function kortMap() {
+  return `<div class="kortmap">${LEVELS.map((L, i) => {
+    const kl = S.resultater[i] ? "klaret" : (i === S.lvl ? "aktiv" : "");
+    return (i ? '<span class="sti"></span>' : "") + `<span class="stop ${kl}" title="${esc(levelTitel(i))}">${ikon(i)}</span>`;
+  }).join("")}</div>`;
+}
+
+/* ---------- Skærme ---------- */
+function visStart() {
+  vis(`<div class="kort center">
+    <div class="stort-ikon">${TEMA.startIkon}</div>
+    <h1>${SPIL.titel}</h1>
+    <p class="emne">${SPIL.emne}</p>
+    <div>${SPIL.intro}</div>
+    <ul class="levelliste">${LEVELS.map((L, i) => `<li>${ikon(i)} ${esc(L.navn)}</li>`).join("")}</ul>
+    <label class="navn-felt">Skriv dit navn<input type="text" id="navn" autocomplete="off" maxlength="40" value="${esc(S.navn)}"></label>
+    <button class="knap" id="start" ${S.navn ? "" : "disabled"}>${TEMA.startKnap}</button>
+  </div>`);
+  const inp = document.getElementById("navn"), knap = document.getElementById("start");
+  inp.focus();
+  inp.addEventListener("input", () => { knap.disabled = inp.value.trim() === ""; });
+  const go = () => { if (inp.value.trim() === "") return; S.navn = inp.value.trim(); visLevelIntro(); };
+  knap.addEventListener("click", go);
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+}
+
+function visLevelIntro() {
+  const L = LEVELS[S.lvl];
+  vis(`${kortMap()}<div class="kort center">
+    <div class="stort-ikon">${ikon(S.lvl)}</div>
+    <h2>${esc(levelTitel(S.lvl))}</h2>
+    <div>${L.beskrivelse || ""}</div>
+    <p class="krav">${L.antal} opgaver · mindst ${krav(L)} rigtige for at gå videre</p>
+    <button class="knap" id="go">Start</button>
+  </div>`);
+  document.getElementById("go").addEventListener("click", startLevel);
+}
+
+function lavOpgaver(L) {
+  let typer;
+  if (L.erFinale) { typer = ALLE_TYPER.slice(); while (typer.length < L.antal) typer.push(vaelg(ALLE_TYPER)); typer = bland(typer); }
+  else typer = Array.from({ length: L.antal }, () => vaelg(L.typer));
+  const set = new Set();
+  return typer.map(t => {
+    let o, forsoeg = 0;
+    do { o = OPGAVETYPER[t].lav(); forsoeg++; } while (set.has(o.tekst.replace(/klip\d+/g, "")) && forsoeg < 30);
+    set.add(o.tekst.replace(/klip\d+/g, "")); o.typeNavn = OPGAVETYPER[t].navn; return o;
+  });
+}
+
+function startLevel() {
+  S.forsoeg++; S.opgaver = lavOpgaver(LEVELS[S.lvl]); S.idx = 0; S.rigtige = 0; S.svar = [];
+  visOpgave();
+}
+
+function prikker() {
+  return `<div class="prikker" id="prikker">${S.opgaver.map((_, i) => {
+    const c = i < S.svar.length ? (S.svar[i] ? "r" : "f") : (i === S.idx ? "nu" : "");
+    return `<span class="${c}"></span>`; }).join("")}</div>`;
+}
+
+function svarHTML(o) {
+  if (o.valg) return `<div class="valg">${o.valg.map((v, i) => `<button data-v="${i}">${v}</button>`).join("")}</div>`;
+  if (o.knapper) return `<div class="knapper">${o.knapper.map((k, r) => `<div class="knaprk" data-r="${r}"><span class="lbl">${k.label}</span><span class="seg">${k.muligheder.map((m, i) => `<button data-r="${r}" data-v="${i}">${m}</button>`).join("")}</span></div>`).join("")}</div>`;
+  let h = `<div class="felter">${o.felter.map((f, i) => `<label class="felt"><span>${f.label || ""}</span><input type="text" inputmode="${f.kontrol ? "text" : "decimal"}" autocomplete="off" data-i="${i}"${f.bred ? ' style="width:15em"' : ""}><span>${f.enhed || ""}</span></label>`).join("")}`;
+  if (o.alternativ) h += `<button class="alt-knap" id="alt" aria-pressed="false">${o.alternativ.tekst}</button>`;
+  h += "</div>";
+  if (o.under) h += `<p class="daempet" style="margin:-6px 0 14px;font-size:.95rem">${o.under}</p>`;
+  return h;
+}
+
+function visOpgave() {
+  const o = S.opgaver[S.idx];
+  S.besvaret = false; S.valgt = null; S.alt = false; S.knapValg = o.knapper ? o.knapper.map(() => null) : [];
+  vis(`${kortMap()}<div class="kort">
+    <div class="opg-top"><span>${ikon(S.lvl)} ${esc(levelTitel(S.lvl))}</span><span>Opgave ${S.idx + 1} af ${S.opgaver.length}</span></div>
+    ${prikker()}
+    <div class="opg-grid">
+      <aside>
+        <button class="knap sekundaer hint-knap" id="hintknap" aria-expanded="false">💡 Hint</button>
+        <div class="hint-boks" id="hint" hidden><h3>${esc(o.typeNavn)}</h3>${o.hint || "<p>Intet hint til denne opgave.</p>"}</div>
+      </aside>
+      <section>
+        <div class="opg-tekst">${o.tekst}</div>
+        ${svarHTML(o)}
+        <div class="handling"><button class="knap" id="tjek">Tjek svar</button><span class="besked" id="besked"></span></div>
+        <div id="fb"></div>
+      </section>
+    </div>
+  </div>`);
+  const hk = document.getElementById("hintknap"), hb = document.getElementById("hint");
+  hk.addEventListener("click", () => { hb.hidden = !hb.hidden; hk.setAttribute("aria-expanded", String(!hb.hidden)); hk.textContent = hb.hidden ? "💡 Hint" : "💡 Skjul hint"; });
+  document.getElementById("tjek").addEventListener("click", tjek);
+  app.querySelectorAll(".valg button").forEach(b => b.addEventListener("click", () => {
+    if (S.besvaret) return;
+    app.querySelectorAll(".valg button").forEach(x => x.classList.remove("valgt"));
+    b.classList.add("valgt"); S.valgt = Number(b.dataset.v);
+  }));
+  app.querySelectorAll(".knaprk .seg button").forEach(b => b.addEventListener("click", () => {
+    if (S.besvaret) return;
+    const r = Number(b.dataset.r);
+    app.querySelectorAll(`.seg button[data-r="${r}"]`).forEach(x => x.classList.remove("valgt"));
+    b.classList.add("valgt"); S.knapValg[r] = Number(b.dataset.v);
+  }));
+  const alt = document.getElementById("alt");
+  if (alt) alt.addEventListener("click", () => {
+    if (S.besvaret) return;
+    S.alt = !S.alt; alt.setAttribute("aria-pressed", String(S.alt));
+    app.querySelectorAll(".felt input").forEach(i => { i.disabled = S.alt; if (S.alt) i.value = ""; });
+  });
+  const inputs = app.querySelectorAll(".felt input");
+  inputs.forEach(i => i.addEventListener("keydown", e => { if (e.key === "Enter") tjek(); }));
+  if (inputs[0]) inputs[0].focus();
+}
+
+/* Læser et svar: komma eller punktum som decimaltegn, og brøker som 1/4. null = tomt felt, [] = ugyldigt */
+function fortolk(s) {
+  s = String(s).trim().toLowerCase().replace(/kr\.?|%|\s/g, "").replace(/−|–/g, "-");
+  if (s === "") return null;
+  const brok = s.match(/^(-?)\(?([^/()]+)\)?\/\(?([^/()]+)\)?$/);       // brøk, fx 1/4 eller -3/2
+  if (brok) {
+    const t = fortolk(brok[2]) || [], n = fortolk(brok[3]) || [], ud = [];
+    for (const x of t) for (const y of n) if (y !== 0) ud.push((brok[1] ? -1 : 1) * x / y);
+    return ud;
+  }
+  const kand = [];
+  if (s.includes(",")) kand.push(Number(s.replace(/\./g, "").replace(",", ".")));
+  else {
+    kand.push(Number(s));
+    if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) kand.push(Number(s.replace(/\./g, "")));   // 12.500 kan betyde 12500
+  }
+  return kand.filter(Number.isFinite);
+}
+function passer(kand, f) { if (f.kontrol) return typeof kand === "string" && f.kontrol(kand); const tol = f.tol ?? 0.01; return !!kand && kand.some(v => Math.abs(v - f.svar) <= tol + 1e-9); }
+function vurderFelter(o, vals) {
+  if (o.uordnet) {
+    const forvent = o.felter.filter(f => f.svar !== null), givet = vals.filter(v => v !== null);
+    if (givet.length !== forvent.length) return false;
+    const brugt = forvent.map(() => false);
+    const match = i => { if (i === givet.length) return true;
+      for (let j = 0; j < forvent.length; j++) if (!brugt[j] && passer(givet[i], forvent[j])) { brugt[j] = true; if (match(i + 1)) return true; brugt[j] = false; }
+      return false; };
+    return match(0);
+  }
+  return o.felter.every((f, i) => f.svar === null ? vals[i] === null : passer(vals[i], f));
+}
+function facit(o) {
+  if (o.valg) return o.valg[o.rigtigtValg];
+  if (o.knapper) return "se de grønne markeringer ovenfor.";
+  if (o.alternativ && o.alternativ.rigtig) return o.alternativ.tekst;
+  return o.felter.filter(f => f.svar !== null).map(f => `${f.label || ""} ${f.visSvar ?? tal(f.svar, f.dec ?? 2)} ${f.enhed || ""}`).join(" &nbsp; og &nbsp; ");
+}
+
+function tjek() {
+  if (S.besvaret) { naeste(); return; }
+  const o = S.opgaver[S.idx], besked = document.getElementById("besked");
+  let ok;
+  if (o.valg) {
+    if (S.valgt === null) { besked.textContent = "Vælg et svar først."; return; }
+    ok = S.valgt === o.rigtigtValg;
+    app.querySelectorAll(".valg button").forEach((b, i) => { if (i === o.rigtigtValg) b.classList.add("rigtig"); else if (i === S.valgt) b.classList.add("forkert"); b.disabled = true; });
+  } else if (o.knapper) {
+    if (S.knapValg.some(v => v === null)) { besked.textContent = "Vælg et svar i alle rækker først."; return; }
+    ok = o.knapper.every((k, r) => S.knapValg[r] === k.svar);
+    o.knapper.forEach((k, r) => {
+      const rk = app.querySelector(`.knaprk[data-r="${r}"]`);
+      rk.classList.add(S.knapValg[r] === k.svar ? "rigtig" : "forkert");
+      rk.querySelectorAll("button").forEach((b, i) => { b.disabled = true; if (i === k.svar && S.knapValg[r] !== k.svar) b.classList.add("facit"); });
+    });
+  } else {
+    const inputs = [...app.querySelectorAll(".felt input")], vals = inputs.map((i, k) => o.felter[k].kontrol ? (i.value.trim() || null) : fortolk(i.value));
+    if (!S.alt && vals.every(v => v === null)) { besked.textContent = "Skriv et svar først."; return; }
+    const altRigtig = !!(o.alternativ && o.alternativ.rigtig);
+    ok = S.alt ? altRigtig : (!altRigtig && vurderFelter(o, vals));
+    inputs.forEach((inp, i) => {
+      inp.disabled = true;
+      if (S.alt) return;
+      const r = o.uordnet ? ok : (o.felter[i].svar === null ? vals[i] === null : passer(vals[i], o.felter[i]));
+      inp.classList.add(r ? "rigtig" : "forkert");
+    });
+    const alt = document.getElementById("alt"); if (alt) alt.disabled = true;
+  }
+  besked.textContent = "";
+  S.besvaret = true; S.svar.push(ok); if (ok) S.rigtige++;
+  const fb = document.getElementById("fb");
+  const los = o.losning ? `<div class="losning">${o.losning}</div>` : "";
+  fb.innerHTML = ok ? `<div class="fb rigtig"><b>${vaelg(TEMA.rigtig)}</b>${los}</div>`
+                    : `<div class="fb forkert"><b>Ikke helt.</b> Det rigtige svar er: ${facit(o)}${los}</div>`;
+  renderMath(fb);
+  document.getElementById("prikker").outerHTML = prikker();
+  const k = document.getElementById("tjek");
+  k.textContent = S.idx + 1 < S.opgaver.length ? "Næste opgave →" : "Se resultat →";
+  k.focus();
+}
+
+function naeste() { S.idx++; if (S.idx < S.opgaver.length) visOpgave(); else visResultat(); }
+
+function visResultat() {
+  const L = LEVELS[S.lvl], ok = S.rigtige >= krav(L), sidste = S.lvl === LEVELS.length - 1;
+  if (ok) S.resultater[S.lvl] = { rigtige: S.rigtige, antal: S.opgaver.length, forsoeg: S.forsoeg };
+  const knapTekst = !ok ? "Prøv igen med nye opgaver" : sidste ? "Afslut spillet 🏁" : `Videre til ${esc(levelTitel(S.lvl + 1))}`;
+  vis(`${kortMap()}<div class="kort center">
+    <div class="stort-ikon">${ok ? ikon(S.lvl) : "😬"}</div>
+    <h2>${ok ? "Level klaret!" : "Ikke helt endnu"}</h2>
+    <p>Du fik <b>${S.rigtige} ud af ${S.opgaver.length}</b> rigtige. Kravet var ${krav(L)}.</p>
+    <p>${vaelg(ok ? TEMA.bestaaet : TEMA.ikkeBestaaet)}</p>
+    <button class="knap" id="videre">${knapTekst}</button>
+  </div>`);
+  document.getElementById("videre").addEventListener("click", () => {
+    if (!ok) { startLevel(); return; }
+    S.lvl++; S.forsoeg = 0;
+    if (S.lvl >= LEVELS.length) visSlut(); else visLevelIntro();
+  });
+}
+
+function visSlut() {
+  const total = S.resultater.reduce((s, r) => s + r.rigtige, 0), maks = S.resultater.reduce((s, r) => s + r.antal, 0);
+  const nu = new Date();
+  const tid = nu.toLocaleDateString("da-DK") + " kl. " + nu.toLocaleTimeString("da-DK", { hour: "2-digit", minute: "2-digit" });
+  vis(`<div class="kort center">
+    <div class="stort-ikon">${TEMA.slutIkon}</div>
+    <h1>Tillykke ${esc(S.navn)}!</h1>
+    <p style="font-size:1.2rem">Du har gennemført <b>${esc(SPIL.titel)}</b> med <b>${total} ud af ${maks}</b> rigtige.</p>
+    <table class="res"><tr><th>Level</th><th class="tal">Rigtige</th><th class="tal">Forsøg</th></tr>
+      ${S.resultater.map((r, i) => `<tr><td>${ikon(i)} ${esc(LEVELS[i].navn)}</td><td class="tal">${r.rigtige} / ${r.antal}</td><td class="tal">${r.forsoeg}</td></tr>`).join("")}
+    </table>
+    <p class="daempet">Kun det forsøg, hvor levelet blev klaret, tæller med. ${tid}</p>
+    <button class="knap" id="igen">Spil igen</button>
+  </div>`);
+  document.getElementById("igen").addEventListener("click", () => {
+    Object.assign(S, { lvl: 0, forsoeg: 0, opgaver: [], idx: 0, rigtige: 0, svar: [], resultater: [] });
+    visStart();
+  });
+  for (let i = 0; i < 40; i++) {
+    const k = document.createElement("span"); k.className = "konfetti"; k.textContent = vaelg(TEMA.pynt);
+    k.style.left = Math.random() * 100 + "vw"; k.style.animationDuration = 3 + Math.random() * 3 + "s"; k.style.animationDelay = Math.random() * 2 + "s";
+    document.body.appendChild(k); setTimeout(() => k.remove(), 8000);
+  }
+}
+
+window.addEventListener("load", () => { anvendTema(); if (kontroller()) visStart(); });
+</script>
+</body>
+</html>
